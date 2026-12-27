@@ -62,7 +62,7 @@ process, so the PaddleOCR environment (Python 3.11) and the Donut/analysis envir
 │   ├── Dockerfile.paddle         # PaddleOCR CPU image
 │   └── Dockerfile.donut          # optional GPU image for Donut
 ├── requirements/
-│   ├── paddle-cpu.txt            # Stage 1/3 deps (paddlepaddle 2.6.2 + paddleocr 2.7.3)
+│   ├── paddle-cpu.txt            # Stage 1/3 deps (paddlepaddle 2.6.2, 3.2.2 on Apple silicon; paddleocr 2.7.3)
 │   └── donut-host.txt            # Stage 2/4 deps (host; torch already installed)
 ├── docs/
 │   └── XN_Project_Group3_Initial_Plan.docx
@@ -106,42 +106,134 @@ process, so the PaddleOCR environment (Python 3.11) and the Donut/analysis envir
 
 The pipeline uses **two isolated Python environments** because PaddleOCR (PaddlePaddle)
 and Donut (PyTorch) have conflicting dependency trees and different Python/CUDA needs.
+Run the commands from the repository root. Choose the block for your platform at each step.
 
 ### Stage 1 & 3 — PaddleOCR in a uv-managed Python 3.11 venv (CPU)
 
+Install uv once, then create the Paddle environment. If your shell can't find `uv` after
+installation, open a new terminal and return to the repository root.
+
+**Windows**
+
 ```powershell
-# one-time setup (uv keeps Python 3.11 in its own cache; does not touch system Python)
 winget install astral-sh.uv
 uv venv .venv-paddle --python 3.11
 uv pip install --python .venv-paddle\Scripts\python.exe -r requirements/paddle-cpu.txt
+```
 
-# run from the repo root
+**macOS / Linux**
+
+```sh
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv venv .venv-paddle --python 3.11
+uv pip install --python .venv-paddle/bin/python -r requirements/paddle-cpu.txt
+```
+
+Before ingest, put the images in `data/raw/` or generate the six sample labels
+as described under [Data](#data). Then run ingest, OCR and thumbnail analysis.
+
+**Windows**
+
+```powershell
 .venv-paddle\Scripts\python.exe -m src.ingest.ingest
 .venv-paddle\Scripts\python.exe -m src.stage1_paddle.run_ocr
 .venv-paddle\Scripts\python.exe -m src.stage3_thumbnail.readability
 ```
 
+**macOS / Linux**
+
+```sh
+.venv-paddle/bin/python -m src.ingest.ingest
+.venv-paddle/bin/python -m src.stage1_paddle.run_ocr
+.venv-paddle/bin/python -m src.stage3_thumbnail.readability
+```
+
 The full 54-image batch runs on CPU in ~1–2 min; PP-OCR models download automatically on
 first run. GPU is unnecessary at this scale.
 
-### Stage 2 & 4 — host Python (Donut on GPU, analysis on CPU)
+### Stage 2 & 4 — Donut and analysis
+
+Run zero-shot Donut and merge the available results into a per-image summary.
+Without an NVIDIA GPU, Donut runs on CPU. Fine-tuning runs on CPU too, but much more
+slowly.
+
+**Windows** — these commands assume the host Python already has PyTorch installed.
+Keep the existing CUDA build.
 
 ```powershell
-py -3.14 -m pip install -r requirements/donut-host.txt   # most deps already present; do NOT reinstall torch
-py -3.14 -m src.stage2_donut.run_donut       # Donut zero-shot (CUDA)
-py -3.14 -m src.stage4_linkage.linkage       # join + tier analysis
-py -3.14 -m src.stage4_linkage.keyword_map   # keyword hits + thumbnail survival
-py -3.14 -m src.stage4_linkage.compliance    # main-image compliance screen
-py -3.14 -m src.viz.figures                  # presentation figures
-py -3.14 -m src.eval.run_eval                # accuracy vs held-out annotations (once filled)
+py -3.14 -m pip install -r requirements/donut-host.txt
+py -3.14 -m src.stage2_donut.run_donut
+py -3.14 -m src.stage4_linkage.linkage
 ```
 
-Augmentation / robustness (Paddle venv) and the Phase-2 fine-tune scaffold:
+**macOS / Linux** — create a separate environment for Donut and analysis.
+
+```sh
+uv venv .venv-donut --python 3.12
+uv pip install --python .venv-donut/bin/python torch torchvision -r requirements/donut-host.txt
+.venv-donut/bin/python -m src.stage2_donut.run_donut
+.venv-donut/bin/python -m src.stage4_linkage.linkage
+```
+
+### Augmentation and OCR robustness
+
+Use the Paddle environment to save the augmented images (324 samples including the
+54 originals for the full dataset) and write `augment_robustness.csv` for figure 4.
+
+**Windows**
 
 ```powershell
-.venv-paddle\Scripts\python.exe -m src.augment.run_augment --save          # 324-sample pool + robustness CSV
-.venv-paddle\Scripts\python.exe -m src.stage2_donut.make_finetune_data     # 480 synthetic training samples
-py -3.14 -m src.stage2_donut.train_lora --epochs 3                         # LoRA fine-tune (host GPU)
+.venv-paddle\Scripts\python.exe -m src.augment.run_augment --save
+```
+
+**macOS / Linux**
+
+```sh
+.venv-paddle/bin/python -m src.augment.run_augment --save
+```
+
+### Keyword mapping, compliance, figures and evaluation
+
+Skip this section for the six sample labels. The analysis and figures use the original
+images and workbooks listed under [Data](#data). Run the final OCR evaluation command
+only with [held-out annotations](data/annotations/README.md) matching the images.
+
+**Windows**
+
+```powershell
+py -3.14 -m src.stage4_linkage.keyword_map
+py -3.14 -m src.stage4_linkage.compliance
+py -3.14 -m src.viz.figures
+py -3.14 -m src.eval.run_eval
+```
+
+**macOS / Linux**
+
+```sh
+.venv-donut/bin/python -m src.stage4_linkage.keyword_map
+.venv-donut/bin/python -m src.stage4_linkage.compliance
+.venv-donut/bin/python -m src.viz.figures
+.venv-donut/bin/python -m src.eval.run_eval
+```
+
+### Optional Phase 2 — LoRA fine-tuning
+
+Generate 480 synthetic training and validation samples in the Paddle environment,
+then fine-tune in the Donut environment. This step is independent of the raw images
+and workbooks.
+
+**Windows**
+
+```powershell
+.venv-paddle\Scripts\python.exe -m src.stage2_donut.make_finetune_data
+py -3.14 -m src.stage2_donut.train_lora --epochs 3
+```
+
+**macOS / Linux**
+
+```sh
+.venv-paddle/bin/python -m src.stage2_donut.make_finetune_data
+.venv-donut/bin/python -m src.stage2_donut.train_lora --epochs 3
 ```
 
 > **Why not Docker?** The original plan ran Stage 1/3 in a PaddleOCR CPU container.
@@ -171,8 +263,27 @@ data/raw/
 
 `src/ingest/ingest.py` renames images to `product_NNN.png` while preserving the original
 ASIN-based filename in `manifest.csv`, which Stage 4 uses to join back to the CV dataset.
-No data? `tools/gen_synthetic_labels.py` generates synthetic product labels to exercise the
-full pipeline.
+
+**No data?** After setting up the Paddle environment, run one of these commands before
+ingest to create six PNG labels in `data/raw/`.
+
+**Windows**
+
+```powershell
+.venv-paddle\Scripts\python.exe tools/gen_synthetic_labels.py
+```
+
+**macOS / Linux**
+
+```sh
+.venv-paddle/bin/python tools/gen_synthetic_labels.py
+```
+
+The labels support ingest, PaddleOCR, thumbnail analysis, zero-shot Donut and
+augmentation. Stage 4 `linkage` still writes the per-image summary but skips the
+performance-tier join. The generator supplies neither Excel workbook, so skip keyword
+mapping, compliance and figure generation. The original OCR annotations do not match
+these labels.
 
 ---
 
