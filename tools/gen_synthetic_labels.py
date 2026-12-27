@@ -27,14 +27,19 @@ never be mistaken for real sponsor data.
 from __future__ import annotations
 
 import random
+import sys
 import textwrap
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
+if not __package__:  # Direct invocation via python tools/gen_synthetic_labels.py
+    sys.path.insert(0, str(ROOT))
+
+from src.fonts import font
+
 RAW = ROOT / "data" / "raw"
-FONT_DIR = Path(r"C:\Windows\Fonts")
 
 BRAND = "SIT STAY FOREVER"
 SUBTITLE = "Natural Dry Shampoo for Pets"
@@ -44,19 +49,6 @@ CLAIMS = [
 ]
 INGREDIENTS = ("Ingredients: Purified Water, Aloe Vera, Oatmeal Extract, "
                "Coconut-derived Cleansers, Vitamin E, Chamomile.")
-
-
-def font(name: str, size: int):
-    """Load a Windows system TrueType font by filename; fall back to PIL's default
-    bitmap font if it isn't found, so this script stays runnable on any machine.
-
-    按文件名加载 Windows 系统字体；找不到时退回 PIL 自带的默认字体，
-    保证脚本在没有对应字体文件的机器上也能跑通。
-    """
-    try:
-        return ImageFont.truetype(str(FONT_DIR / name), size)
-    except Exception:
-        return ImageFont.load_default()
 
 
 def make_label(idx: int, claims: list[str]) -> Path:

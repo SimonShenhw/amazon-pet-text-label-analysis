@@ -36,13 +36,13 @@ import random
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 
 from src import config
 from src.augment.run_augment import TRANSFORMS
+from src.fonts import fit, font
 
 OUT_DIR = config.SYNTHETIC_DIR / "donut_train"
-FONT_DIR = r"C:\Windows\Fonts"
 
 BRANDS = ["SIT STAY FOREVER", "HAPPY PAWS CO", "PURE PET NATURALS", "CANINE CARE LAB",
           "FURRY FRESH", "WAG & WASH", "GENTLE GROOM", "PAWFECT CLEAN"]
@@ -57,17 +57,6 @@ FONTS = ["arialbd.ttf", "arial.ttf", "georgia.ttf", "verdana.ttf", "seguisb.ttf"
 PALETTES = [((245, 250, 246), (60, 120, 90)), ((250, 246, 240), (140, 90, 40)),
             ((242, 246, 252), (50, 80, 140)), ((252, 244, 246), (150, 60, 90)),
             ((255, 255, 255), (30, 30, 30))]
-
-
-def font(name, size):
-    """Load a Windows TrueType font by filename, falling back to PIL's default.
-
-    按文件名加载 Windows 系统字体；找不到时回退到 PIL 默认字体，保证渲染不中断。
-    """
-    try:
-        return ImageFont.truetype(f"{FONT_DIR}\\{name}", size)
-    except OSError:
-        return ImageFont.load_default()
 
 
 def render_label(rng: random.Random):
@@ -91,9 +80,11 @@ def render_label(rng: random.Random):
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([80, 50, W - 80, H - 50], radius=36, fill=bg,
                         outline=accent, width=rng.randint(3, 7))
-    d.text((W // 2, 150), brand, font=font(head_font, rng.randint(34, 44)),
+    # substitute fonts can be wider: shrink rather than crop the text
+    # 替代字体可能更宽：放不下就缩小字号，不裁掉文字
+    d.text((W // 2, 150), brand, font=fit(d, brand, head_font, rng.randint(34, 44), W),
            fill=accent, anchor="mm")
-    d.text((W // 2, 260), ptype, font=font(head_font, rng.randint(40, 52)),
+    d.text((W // 2, 260), ptype, font=fit(d, ptype, head_font, rng.randint(40, 52), W),
            fill=(20, 20, 20), anchor="mm")
     y = 360
     for c in claims:

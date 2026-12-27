@@ -1,13 +1,16 @@
 # Stage 1 + Stage 3 — PaddleOCR (CPU) in the uv-managed .venv-paddle (Python 3.11).
 # NOTE: 2.6.1 has no Windows/py311 wheel; 2.6.2 does. Stays on the 2.7.x line so the
 # stable .ocr() result format used in src/stage1_paddle/ocr_engine.py keeps working.
+# 2.6.2 segfaulted during OCR on our Apple silicon Mac (macOS 27.3), so those Macs get 3.2.2.
 # paddleocr pulls its own opencv (4.6.0.66), pandas, openpyxl, shapely, etc.
 # numpy must stay <2 for paddlepaddle 2.6.
 #
 # Install (no Docker needed):
 #   uv venv .venv-paddle --python 3.11
-#   uv pip install --python .venv-paddle\Scripts\python.exe -r requirements/paddle-cpu.txt
-paddlepaddle==2.6.2
+#   Windows:       uv pip install --python .venv-paddle\Scripts\python.exe -r requirements/paddle-cpu.txt
+#   macOS / Linux: uv pip install --python .venv-paddle/bin/python -r requirements/paddle-cpu.txt
+paddlepaddle==2.6.2 ; sys_platform != "darwin" or platform_machine != "arm64"
+paddlepaddle==3.2.2 ; sys_platform == "darwin" and platform_machine == "arm64"
 paddleocr==2.7.3
 numpy<2
 setuptools          # paddle imports setuptools at runtime; uv venvs are bare by default
