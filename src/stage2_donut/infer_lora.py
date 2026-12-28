@@ -123,6 +123,20 @@ def reconstruct(text: str):
     return out
 
 
+def parse_prediction(text: str):
+    try:
+        pred = json.loads(text)
+    except json.JSONDecodeError:
+        pred = None
+    if isinstance(pred, dict):
+        return pred, "strict"
+    pred = extract_json(text)
+    if pred is not None:
+        return pred, "repaired"
+    pred = reconstruct(text)
+    return pred, "lenient" if pred is not None else "failed"
+
+
 def main():
     """CLI entry: run synthetic held-out eval (A) then real-image inference (B),
     writing both result sets to JSON.
@@ -171,23 +185,23 @@ def main():
     meta = [json.loads(l) for l in
             (VAL_DIR / "metadata.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
     n = len(meta)
-    strict_ok = lenient_ok = 0
+    strict_ok = repaired_ok = lenient_ok = 0
     hits = {"brand": 0, "product_type": 0, "net_weight": 0}
     claims_p, claims_r = [], []
     for i, row in enumerate(meta):
         gt = json.loads(row["ground_truth"])["gt_parse"]
         raw = infer(Image.open(VAL_DIR / row["file_name"]))
-        pred = extract_json(raw)
-        if pred is not None:
-            strict_ok += 1
-            if isinstance(pred.get("gt_parse"), dict):
-                pred = pred["gt_parse"]
-        else:
-            pred = reconstruct(raw)  # strict parse failed — fall back to lenient recovery — 严格解析失败,退化到宽松恢复
-            if pred is not None:
-                lenient_ok += 1
+        pred, mode = parse_prediction(raw)
         if pred is None:
             continue
+        if mode == "strict":
+            strict_ok += 1
+        elif mode == "repaired":
+            repaired_ok += 1
+        else:
+            lenient_ok += 1
+        if isinstance(pred.get("gt_parse"), dict):
+            pred = pred["gt_parse"]
         for f in ("brand", "product_type", "net_weight"):
             if str(pred.get(f, "")).strip().lower() == str(gt[f]).strip().lower():
                 hits[f] += 1
@@ -200,14 +214,16 @@ def main():
         if i % 10 == 0:
             print(f"val {i}/{n}")
 
-    recovered = strict_ok + lenient_ok
+    recovered = strict_ok + repaired_ok + lenient_ok
     p = sum(claims_p) / max(len(claims_p), 1)
     r = sum(claims_r) / max(len(claims_r), 1)
     metrics = {
         "adapter": str(adapter),
         "n_validation": n,
         "strict_json_rate": round(strict_ok / n, 4),
-        "recovered_rate": round(recovered / n, 4),   # strict + schema-guided lenient — 严格+宽松恢复合计
+        "repaired_json_count": repaired_ok,
+        "repaired_json_rate": round(repaired_ok / n, 4),
+        "recovered_rate": round(recovered / n, 4),
         "brand_acc": round(hits["brand"] / max(recovered, 1), 4),
         "product_type_acc": round(hits["product_type"] / max(recovered, 1), 4),
         "net_weight_acc": round(hits["net_weight"] / max(recovered, 1), 4),
@@ -226,10 +242,7 @@ def main():
     reals = sorted(REAL_DIR.glob("product_*.png"))
     for i, pth in enumerate(reals):
         raw = infer(Image.open(pth))
-        pred = extract_json(raw)
-        mode = "strict"
-        if pred is None:
-            pred, mode = reconstruct(raw), "lenient"
+        pred, mode = parse_prediction(raw)
         if pred is None:
             results[pth.name] = {"_parse": "failed", "_raw": raw[:400]}
         else:

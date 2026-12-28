@@ -92,6 +92,22 @@ def main():
     ap.add_argument("--seed", type=int, default=7)
     args = ap.parse_args()
 
+    train_rows = load_split("train")
+    steps_per_epoch = (len(train_rows) + args.batch - 1) // args.batch
+    total_steps = args.epochs * steps_per_epoch
+    resume = latest_checkpoint(OUT_DIR)
+    start_step = 0
+    has_state = resume is not None and (resume / "trainer_state.json").exists()
+    if has_state:
+        state = json.loads((resume / "trainer_state.json").read_text())
+        start_step = state["global_step"]
+        if start_step >= total_steps:
+            raise SystemExit(
+                f"Checkpoint {resume} is already at step {start_step}. "
+                f"This run requests {total_steps} steps. Increase --epochs to continue, "
+                f"or move {OUT_DIR} aside to start over with new data."
+            )
+
     import torch
     from peft import LoraConfig, get_peft_model, PeftModel
     from transformers import DonutProcessor, VisionEncoderDecoderModel
@@ -123,7 +139,6 @@ def main():
         target_modules=["query", "value", "q_proj", "v_proj"],
     )
     OUT_DIR.mkdir(parents=True, exist_ok=True)
-    resume = latest_checkpoint(OUT_DIR)
     if resume:
         # resume from the latest saved adapter — 从最近保存的 checkpoint 恢复 LoRA adapter 权重
         model = PeftModel.from_pretrained(model, resume / "adapter", is_trainable=True)
@@ -133,7 +148,6 @@ def main():
     model.print_trainable_parameters()
     model.to(device)
 
-    train_rows = load_split("train")
     val_rows = load_split("validation")
     print(f"train={len(train_rows)}  val={len(val_rows)}")
 
@@ -152,12 +166,7 @@ def main():
         return pixel, labels
 
     opt = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=args.lr)
-    start_step = 0
-    if resume and (resume / "trainer_state.json").exists():
-        # restore step counter + optimizer momentum so resuming is seamless —
-        # 恢复步数计数器与优化器动量状态,使续跑效果等同于从未中断
-        state = json.loads((resume / "trainer_state.json").read_text())
-        start_step = state["global_step"]
+    if has_state:
         opt.load_state_dict(torch.load(resume / "optimizer.pt", map_location=device))
 
     def save(step):
@@ -173,7 +182,6 @@ def main():
         print(f"  [checkpoint-{step} saved]")
 
     global_step = start_step
-    steps_per_epoch = (len(train_rows) + args.batch - 1) // args.batch
     model.train()
     for epoch in range(args.epochs):
         # skip epochs already covered on resume
@@ -183,6 +191,7 @@ def main():
         order = list(range(len(train_rows)))
         random.Random(args.seed + epoch).shuffle(order)
         running = 0.0
+        running_steps = 0
         for bi in range(0, len(order), args.batch):
             step_in_run = global_step - start_step
             batch = [train_rows[i] for i in order[bi:bi + args.batch]]
@@ -195,13 +204,15 @@ def main():
                 loss = model(pixel_values=pixels, labels=labels).loss / args.accum
             loss.backward()
             running += loss.item() * args.accum
+            running_steps += 1
             if (bi // args.batch + 1) % args.accum == 0:  # accumulate grads over --accum micro-batches — 梯度累积
                 opt.step()
                 opt.zero_grad()
             global_step += 1
             if global_step % 25 == 0:
-                print(f"epoch {epoch} step {global_step}: loss {running / 25:.4f}")
+                print(f"epoch {epoch} step {global_step}: loss {running / running_steps:.4f}")
                 running = 0.0
+                running_steps = 0
             if global_step % args.save_steps == 0:
                 save(global_step)
 
