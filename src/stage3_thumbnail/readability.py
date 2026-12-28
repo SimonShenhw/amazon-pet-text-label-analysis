@@ -22,6 +22,7 @@ import cv2
 import pandas as pd
 
 from src import config
+from src.image_io import read_image
 from src.stage1_paddle.ocr_engine import aggregate, get_ocr, run_ocr
 
 
@@ -74,8 +75,9 @@ def main():
     rows = []
     for _, row in manifest.iterrows():
         img_path = config.PROCESSED_DIR / row["processed_name"]
-        image = cv2.imread(str(img_path))
+        image = read_image(img_path)
         if image is None:
+            print(f"[skip] cannot read {img_path}")
             continue
 
         full_regions = run_ocr(ocr, image)
@@ -116,6 +118,9 @@ def main():
         print(f"{row['processed_name']}: full_chars={full['total_chars']} "
               f"mobile_retention={rec.get('mobile_thumb_char_retention')}")
 
+    if not rows:
+        raise SystemExit(f"No readable images in {config.MANIFEST_CSV}. "
+                         f"Check the files in {config.PROCESSED_DIR}.")
     pd.DataFrame(rows).to_csv(config.STAGE3_CSV, index=False)
     print(f"\nWrote {config.STAGE3_CSV} ({len(rows)} images)")
 

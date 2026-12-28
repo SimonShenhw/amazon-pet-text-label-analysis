@@ -60,7 +60,7 @@ def main():
             "Copy data/annotations/annotations_template.csv to annotations.csv and "
             "fill ground_truth_text (see data/annotations/README.md)."
         )
-    gt = pd.read_csv(ANNOTATIONS_CSV)
+    gt = pd.read_csv(ANNOTATIONS_CSV, dtype={"ground_truth_text": "string"})
     # only score rows where a human has actually filled in ground_truth_text —
     # annotation is incremental, so unfilled rows must not count as errors.
     # 只评测已经人工填写真值的行——标注是逐步完成的，未填写的行不能算错误。

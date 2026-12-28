@@ -20,10 +20,10 @@ from __future__ import annotations
 
 import json
 
-import cv2
 import pandas as pd
 
 from src import config
+from src.image_io import read_image
 from src.stage1_paddle.ocr_engine import aggregate, get_ocr, run_ocr
 
 
@@ -42,7 +42,7 @@ def main():
     region_rows, agg_rows = [], []
     for _, row in manifest.iterrows():
         img_path = config.PROCESSED_DIR / row["processed_name"]
-        image = cv2.imread(str(img_path))
+        image = read_image(img_path)
         if image is None:
             # Corrupt or unsupported file — skip this one image, don't crash the batch.
             # 文件损坏或格式不支持——跳过这一张，不让整个批处理因单张图片失败而中断。
@@ -72,6 +72,9 @@ def main():
         print(f"{row['processed_name']}: {agg['n_regions']} regions, "
               f"{agg['total_chars']} chars, mean_score={agg['mean_score']}")
 
+    if not agg_rows:
+        raise SystemExit(f"No readable images in {config.MANIFEST_CSV}. "
+                         f"Check the files in {config.PROCESSED_DIR}.")
     pd.DataFrame(region_rows).to_csv(config.STAGE1_CSV, index=False)
     pd.DataFrame(agg_rows).to_csv(config.STAGE1_AGG_CSV, index=False)
     print(f"\nWrote {config.STAGE1_CSV} ({len(region_rows)} regions)")

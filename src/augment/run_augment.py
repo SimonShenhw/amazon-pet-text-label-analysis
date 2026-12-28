@@ -51,6 +51,7 @@ import numpy as np
 import pandas as pd
 
 from src import config
+from src.image_io import read_image, write_jpeg
 from src.stage1_paddle.ocr_engine import aggregate, get_ocr, run_ocr
 
 AUGMENTED_DIR = config.SYNTHETIC_DIR / "augmented"
@@ -137,8 +138,9 @@ def main():
     rows, saved = [], []
     for _, rec in manifest.iterrows():
         img_path = config.PROCESSED_DIR / rec["processed_name"]
-        image = cv2.imread(str(img_path))
+        image = read_image(img_path)
         if image is None:
+            print(f"[skip] cannot read {img_path}")
             continue
         base = aggregate(run_ocr(ocr, image))
         rows.append({"image_id": rec["image_id"], "transform": "original",
@@ -156,12 +158,14 @@ def main():
             })
             if args.save:
                 out_name = f"{rec['image_id']}__{name}.jpg"
-                cv2.imwrite(str(AUGMENTED_DIR / out_name),
-                            variant, [cv2.IMWRITE_JPEG_QUALITY, 92])
+                write_jpeg(AUGMENTED_DIR / out_name, variant)
                 saved.append({"file": out_name, "source": rec["processed_name"],
                               "transform": name})
         print(f"{rec['processed_name']}: base_chars={base['total_chars']}")
 
+    if not rows:
+        raise SystemExit(f"No readable images in {config.MANIFEST_CSV}. "
+                         f"Check the files in {config.PROCESSED_DIR}.")
     df = pd.DataFrame(rows)
     df.to_csv(ROBUSTNESS_CSV, index=False)
     print(f"\nWrote {ROBUSTNESS_CSV} ({len(df)} rows, "

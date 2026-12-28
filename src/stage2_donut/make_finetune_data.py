@@ -41,6 +41,7 @@ from PIL import Image, ImageDraw
 from src import config
 from src.augment.run_augment import TRANSFORMS
 from src.fonts import fit, font
+from src.image_io import write_jpeg
 
 OUT_DIR = config.SYNTHETIC_DIR / "donut_train"
 
@@ -129,8 +130,7 @@ def main():
         arr = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
         for t in aug_names:
             var_name = f"label_{i:04d}__{t}.jpg"
-            cv2.imwrite(str(OUT_DIR / split / var_name),
-                        TRANSFORMS[t](arr), [cv2.IMWRITE_JPEG_QUALITY, 92])
+            write_jpeg(OUT_DIR / split / var_name, TRANSFORMS[t](arr))
             splits[split].append({"file_name": var_name, "ground_truth": gt_line})
 
     for split, rows in splits.items():
