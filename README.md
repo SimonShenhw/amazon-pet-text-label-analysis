@@ -1,9 +1,8 @@
 # Amazon Pet-Product Text & Label Analysis
 
-A three-stage computer-vision pipeline that extracts **on-package text and label claims**
-from Amazon pet-grooming product images, measures whether those claims stay **legible at
-mobile thumbnail resolution**, and links the results to product performance and search
-keywords — turning visual content into concrete listing recommendations.
+A three-stage computer-vision pipeline that reads the **text in Amazon pet-product images**,
+measures how much of it **OCR can still recover at mobile thumbnail size**, and links the
+results to product performance and search keywords.
 
 Built for a Northeastern University industry-sponsored project with **Sit Stay Forever (SSF)**,
 a natural pet-products brand. This repo is the **Text & Label Analysis** workstream
@@ -29,7 +28,7 @@ Amazon serves on mobile search is, in effect, invisible to most shoppers.
 | **1. PaddleOCR** | DB-Net detection + SVTR/CRNN recognition → text + confidence per region | **uv venv (CPU)** | `outputs/csv/stage1_ocr.csv` |
 | **2. Donut** | OCR-free document understanding → structured JSON | **host GPU** | `outputs/json/stage2_claims.json` |
 | **3. Thumbnail readability** | downsample to 160/320 px, re-run OCR, measure Δ char-count / Δ confidence | **uv venv (CPU)** | `outputs/csv/stage3_readability.csv` |
-| **4. Business linkage** | claim/readability ↔ performance tier; cross-check vs sponsor CV dataset | host | `outputs/csv/stage4_linkage_summary.csv` |
+| **4. Business linkage** | compare OCR character counts, thumbnail retention and Donut output length by performance tier | host | `outputs/csv/stage4_linkage_summary.csv` |
 | **4b. Keyword mapping** | match on-pack text to the sponsor's 146-keyword dataset; test survival at thumbnail size | host | `outputs/csv/stage4_keyword_hits.csv` |
 | **4c. Compliance screen** | Amazon main-image policy screen (white background, on-main text volume) | host | `outputs/csv/stage4_compliance_flags.csv` |
 
@@ -44,8 +43,8 @@ Supporting modules:
   held-out annotations: drafts that Claude transcribed from the images, not yet checked by
   the team (workflow in `data/annotations/README.md`).
 - **`src/stage2_donut/make_finetune_data.py` + `train_lora.py`** — Phase-2 scaffold:
-  SynthDoG-style synthetic labels with exact JSON ground truth (480 samples) and a
-  step-resumable LoRA fine-tune targeting `{brand, product_type, claims, net_weight}`.
+  480 SynthDoG-style labels with exact JSON targets for `{brand, product_type, claims, net_weight}`.
+  LoRA training resumes from checkpoints and repeats any unfinished epoch.
 
 Stages communicate **only through files** in `data/` and `outputs/` — there is no shared
 process, so the PaddleOCR environment (Python 3.11) and the Donut/analysis environment
@@ -81,7 +80,7 @@ process, so the PaddleOCR environment (Python 3.11) and the Donut/analysis envir
 │   ├── stage2_donut/
 │   │   ├── run_donut.py          # Donut zero-shot → stage2_claims.json (host GPU)
 │   │   ├── make_finetune_data.py # synthetic labels + exact JSON ground truth (480 samples)
-│   │   └── train_lora.py         # step-resumable LoRA fine-tune (Phase 2)
+│   │   └── train_lora.py         # LoRA fine-tune with periodic checkpoints (Phase 2)
 │   ├── stage3_thumbnail/
 │   │   └── readability.py        # aspect-preserving thumbnail re-OCR deltas + texts
 │   ├── stage4_linkage/
@@ -283,8 +282,8 @@ ingest to create six PNG labels in `data/raw/`.
 The labels support ingest, PaddleOCR, thumbnail analysis, zero-shot Donut and
 augmentation. Stage 4 `linkage` still writes the per-image summary but skips the
 performance-tier join. The generator supplies neither Excel workbook, so skip keyword
-mapping, compliance and figure generation. The original OCR annotations do not match
-these labels.
+mapping, compliance, figure generation and the results notebook. The original OCR
+annotations do not match these labels.
 
 ---
 
@@ -292,33 +291,34 @@ these labels.
 
 - **Stage 1** produces clean OCR — e.g. a sponsor image yields `DRY SHAMPOO`, `DOG & CAT`,
   `MADE IN MAINE`, `made with natural, safe, organic … ingredients` at ~0.95–0.99 confidence.
-- **Stage 3** is the headline metric (aspect-preserving downscale, no upscaling): at the
-  160 px mobile thumbnail only **~31 %** of full-resolution characters are still recognized —
-  **roughly two-thirds of on-pack text is illegible at mobile-search size.** At the 320 px
-  search grid the sponsor still retains ~75 %; the cliff is specifically mobile.
+- **Stage 3** is the headline metric: how many characters OCR finds in a thumbnail compared with
+  the full image (long edge capped at 1600 px). At the 160 px mobile thumbnail the average is only
+  **~31 %** — **OCR loses roughly two-thirds of the text at mobile-search size.** At the 320 px
+  search grid the sponsor still retains ~75 %.
 - **Robustness (augmentation)**: under text-safe photo perturbations (±6° rotation,
   ±35 % brightness, sensor noise + blur) OCR retains **78–85 %** — versus 31 % at
   thumbnail size. **Resolution, not photo conditions, is what kills legibility.**
-- **Keyword mapping**: of the sponsor's search keywords visually present on-pack,
-  **only 1 of 8 still matches in the mobile-thumbnail OCR** — including the loss of the
-  brand's primary category keyword.
+- **Keyword mapping**: of the 8 sponsor search keywords found in the full-size OCR text,
+  **only 1 still matches in the mobile-thumbnail OCR**; the brand's primary category keyword
+  is among those lost.
 - **Compliance screen**: 3 of 9 main images in the sample fail the white-background
   check; all text-bearing main images are flagged for on-pack-vs-overlay review.
 - **Validation**: 54/54 images join to the sponsor CV dataset; our character counts
   correlate **r ≈ 0.71** with its independently computed `ocr_word_count`. Against a
   10-image held-out set (transcribed from the images by Claude — not seeded from
   OCR output — as a draft pending final team review), Stage 1 scores **char-F1 0.90
-  with precision 0.99–1.0** — errors are almost entirely omissions (curved bottles,
-  stylized fonts) with fabrication essentially absent, which is exactly the failure
-  mode the readability metric needs.
-- **Phase-2 fine-tune**: rank-8 LoRA on 480 synthetic labels reaches **100 % field-level
-  accuracy (strict JSON) on 48 held-out synthetic samples** — replacing the pretrained
-  receipt schema with `{brand, product_type, claims, net_weight}`. On real photos the
-  schema holds and claims/weights extract correctly; brand/type assignment shows the
-  expected synthetic→real domain gap (next step: annotate a small real set).
+  with precision 0.99–1.0** — errors are mostly missing characters (curved bottles,
+  stylized fonts). The metric ignores character order, so a scrambled word still scores
+  as correct.
+- **Phase-2 fine-tune**: rank-8 LoRA on 480 synthetic labels (432 train, 48 validation) reaches
+  **100 % field-level accuracy on the validation outputs that parsed** — replacing the pretrained
+  receipt schema with `{brand, product_type, claims, net_weight}`. Real photos have no ground
+  truth yet, so nothing there is scored: the schema holds and claims/weights look right, while
+  brand/type assignment shows the expected synthetic→real domain gap (next step: annotate a
+  small real set).
 
-> Actionable takeaway for the sponsor: the most claim-dense images lose the most text at
-> thumbnail size — key claims should be enlarged / repositioned for mobile legibility.
+> Actionable takeaway for the sponsor: test whether enlarging or repositioning key
+> claims helps shoppers read them on mobile, especially on images with many claims.
 
 Figures reproducing these findings are generated locally by `py -3.14 -m src.viz.figures`
 (not committed — they derive from sponsor data).
@@ -327,8 +327,9 @@ Figures reproducing these findings are generated locally by `py -3.14 -m src.viz
 
 ## Evaluation
 
-`src/eval/metrics.py` provides pure-Python **CER**, **WER**, and **character-level F1** for
-scoring OCR against held-out annotations and Donut field values against ground truth.
+`src/eval/metrics.py` provides **CER**, **WER**, and **character-level F1** for OCR.
+`infer_lora.py` checks brand, product type and net weight for exact matches after trimming
+and lowercasing, and computes F1 for claim sets.
 
 ---
 
@@ -337,7 +338,8 @@ scoring OCR against held-out annotations and Donut field values against ground t
 - **Phase 1** — repo + environments, ingest, baseline PaddleOCR, annotation workflow, eval harness. ✅
 - **Phase 2** — Donut zero-shot ✅ · thumbnail scoring ✅ · augmentation + robustness ✅ ·
   synthetic fine-tune data (480 samples) ✅ · **LoRA fine-tune trained & evaluated
-  (100 % on held-out synthetic; see `src/stage2_donut/train_lora.py` + `infer_lora.py`)** ✅
+  (100 % field accuracy on parsed synthetic validation outputs,
+  see `src/stage2_donut/train_lora.py` + `infer_lora.py`)** ✅
 - **Phase 3** — keyword mapping ✅ · compliance screen ✅ · figures ✅ · held-out accuracy
   eval run on draft annotations (char-F1 0.90; final human review pending) ⏳ ·
   sponsor recommendations & final presentation ⏳
