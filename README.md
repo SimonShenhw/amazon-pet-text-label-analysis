@@ -297,7 +297,7 @@ annotations do not match these labels.
   search grid the sponsor still retains ~75 %.
 - **Robustness (augmentation)**: under text-safe photo perturbations (±6° rotation,
   ±35 % brightness, sensor noise + blur) OCR retains **78–85 %** — versus 31 % at
-  thumbnail size. **Resolution, not photo conditions, is what kills legibility.**
+  thumbnail size. **Low resolution costs OCR far more text than photo conditions do.**
 - **Keyword mapping**: of the 8 sponsor search keywords found in the full-size OCR text,
   **only 1 still matches in the mobile-thumbnail OCR**; the brand's primary category keyword
   is among those lost.
