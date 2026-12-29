@@ -41,7 +41,8 @@ Supporting modules:
   evaluation** under realistic photo conditions.
 - **`src/viz`** — presentation figures → `outputs/figures/*.png`.
 - **`src/eval`** — CER/WER/char-F1 metrics + `run_eval.py` scoring Stage 1 against
-  held-out human annotations (workflow in `data/annotations/README.md`).
+  held-out annotations: drafts that Claude transcribed from the images, not yet checked by
+  the team (workflow in `data/annotations/README.md`).
 - **`src/stage2_donut/make_finetune_data.py` + `train_lora.py`** — Phase-2 scaffold:
   SynthDoG-style synthetic labels with exact JSON ground truth (480 samples) and a
   step-resumable LoRA fine-tune targeting `{brand, product_type, claims, net_weight}`.
@@ -305,7 +306,7 @@ these labels.
   check; all text-bearing main images are flagged for on-pack-vs-overlay review.
 - **Validation**: 54/54 images join to the sponsor CV dataset; our character counts
   correlate **r ≈ 0.71** with its independently computed `ocr_word_count`. Against a
-  10-image held-out set (independently transcribed from the images — not seeded from
+  10-image held-out set (transcribed from the images by Claude — not seeded from
   OCR output — as a draft pending final team review), Stage 1 scores **char-F1 0.90
   with precision 0.99–1.0** — errors are almost entirely omissions (curved bottles,
   stylized fonts) with fabrication essentially absent, which is exactly the failure
